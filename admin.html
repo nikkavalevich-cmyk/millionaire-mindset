@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Админ-панель</title>
+<style>body{background:#080B12;color:#fff;font:15px system-ui;max-width:1000px;margin:auto;padding:16px}input,select,textarea,button{font:inherit;padding:9px;margin:4px 0;border-radius:8px;border:1px solid #222C3D;background:#111722;color:#fff;max-width:100%}button{background:#00E5A0;color:#000;cursor:pointer}table{border-collapse:collapse;white-space:nowrap}td,th{border:1px solid #222C3D;padding:6px;text-align:left}.s{overflow-x:auto}form{display:grid;margin-bottom:16px}</style></head><body>
+<h1>Админ-панель</h1>
+<form id="login"><input id="pass" type="password" placeholder="Пароль администратора" required><button>Войти</button></form>
+<p id="msg" role="status"></p>
+<div id="app" hidden>
+<h2>Заказы и история</h2><button id="reload">Обновить</button> <input id="find" placeholder="Поиск по почте"><div class="s"><table id="orders"></table></div>
+<h2>Загрузить материал</h2><form id="up"><select id="course"></select><input id="title" placeholder="Название для покупателя" required><input id="file" type="file" required><button>Загрузить</button></form>
+<ul id="files"></ul>
+<h2>Курсы и цены (USD)</h2><div id="products"></div>
+</div>
+<script>
+const API = "https://academy.nik-kavalevich.workers.dev"; // адрес вашего Worker, как в index.html
+const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+let key="",D;
+async function call(path,opt={}){
+ const r=await fetch(API+"/api/admin/"+path,{...opt,headers:{Authorization:"Bearer "+key,...opt.headers}});
+ const j=await r.json();if(!r.ok)throw Error(j.error);return j;
+}
+const act=async f=>{$("msg").textContent="Подождите…";try{await f();$("msg").textContent="Готово"}catch(e){$("msg").textContent=e.message}};
+function orders(){
+ const f=$("find").value.toLowerCase();
+ $("orders").innerHTML="<tr><th>Дата<th>Почта<th>Курс<th>USD<th>Оплата<th>Письмо<th>ID платежа<th></tr>"+D.orders.filter(o=>o.email.includes(f)).map(o=>`<tr>${[new Date(o.created_at).toLocaleString("ru"),o.email,o.title,o.amount,o.status,o.delivery,o.payment_id].map(v=>`<td>${esc(v)}`).join("")}<td>${o.status==="PAID"?"":`<button data-pay="${o.id}">Оплачен вручную</button>`}</tr>`).join("");
+}
+async function load(){
+ D=await call("data");$("app").hidden=false;$("login").hidden=true;orders();
+ $("course").innerHTML=D.products.map(p=>`<option value="${esc(p.id)}">${esc(p.title)}</option>`).join("");
+ $("files").innerHTML=D.materials.map(m=>`<li>${esc(m.product_id)}: ${esc(m.title)} <button data-id="${m.id}">Убрать</button></li>`).join("");
+ $("products").innerHTML=D.products.map(p=>`<form data-id="${esc(p.id)}"><input name="t" value="${esc(p.title)}" required><textarea name="d" required>${esc(p.description)}</textarea><input name="p" type="number" min="0.01" step="0.01" value="${esc(p.price)}" required><button>Сохранить</button></form>`).join("");
+}
+$("login").onsubmit=e=>{e.preventDefault();key=$("pass").value;act(load)};
+$("orders").onclick=e=>{const id=e.target.dataset.pay;if(id&&confirm("Отметить заказ оплаченным? Только если платёж виден в кабинете Coinso."))act(async()=>{await call("markpaid?id="+id,{method:"POST"});await load()})};
+$("reload").onclick=()=>act(load);$("find").oninput=orders;
+$("up").onsubmit=e=>{e.preventDefault();const file=$("file").files[0];act(async()=>{
+ await call("upload?"+new URLSearchParams({product:$("course").value,title:$("title").value,name:file.name}),{method:"POST",body:file,headers:{"Content-Type":file.type||"application/octet-stream"}});
+ e.target.reset();await load()})};
+$("files").onclick=e=>{const id=e.target.dataset.id;if(id)act(async()=>{await call("material?id="+id,{method:"DELETE"});await load()})};
+$("products").onsubmit=e=>{e.preventDefault();const f=e.target;act(async()=>{await call("product",{method:"POST",body:JSON.stringify({id:f.dataset.id,title:f.t.value,description:f.d.value,price:f.p.value})});await load()})};
+</script></body></html>
